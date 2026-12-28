@@ -63,24 +63,15 @@ runs:
       run: |
         set -e
         if command -v cargo-rustinel >/dev/null 2>&1; then exit 0; fi
-        # Outside the checkout, so a rust-toolchain.toml that pins a compiler
-        # older than rustinel's MSRV does not apply to building rustinel.
+        # Build the source this action was checked out from. That is the ref the
+        # consumer pinned, by construction. Resolving it from github.action_ref does
+        # not work: it is empty here, which silently installed the main branch.
+        #
+        # Run outside the consumer's checkout, so a rust-toolchain.toml that pins a
+        # compiler older than rustinel's MSRV does not apply.
         cd "$RUNNER_TEMP"
-        REF="${{ github.action_ref }}"
-        # The install must honor the ref the consumer PINNED — an unpinned
-        # `cargo install cargo-rustinel` would silently run whatever is newest
-        # on crates.io inside the consumer's CI, with their token in scope.
-        # 1. Full-semver tag (`@v0.1.1`) -> that exact version from crates.io.
-        case "$REF" in
-          v[0-9]*.[0-9]*.[0-9]*)
-            if cargo install cargo-rustinel --version "${REF#v}" --locked; then exit 0; fi
-            ;;
-        esac
-        # 2. Anything else (floating `@v0`, a branch, a SHA) — or a crates.io
-        #    miss — builds from this repository at the exact invoked ref, so the
-        #    consumer is fully self-contained and gets precisely what they pinned.
-        cargo install --git https://github.com/kosiorkosa47/rustinel \
-          ${REF:+--rev "$REF"} cargo-rustinel --locked
+        CARGO_TARGET_DIR="$RUNNER_TEMP/rustinel-target" \
+          cargo install --path "$GITHUB_ACTION_PATH/crates/rustinel-cli" --locked
 
     # Both are inputs to the analysis. Without them the report has nothing to
     # match advisories against and no source to scan. A failure here does not

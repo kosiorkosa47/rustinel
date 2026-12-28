@@ -76,11 +76,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Put this commit's build on PATH
-        run: |
-          cargo build --locked -p cargo-rustinel
-          echo "$PWD/target/debug" >> "$GITHUB_PATH"
       - name: Known-vulnerable lockfile
         id: vulnerable
         continue-on-error: true
@@ -93,6 +88,11 @@ jobs:
           test "${{ steps.vulnerable.outcome }}" = failure
           grep -q '### Known advisories' rustinel-report.md
           if grep -q 'Advisories were not checked' rustinel-report.md; then exit 1; fi
+      # An older rustinel has no coverage in its report.
+      - name: The Action must have installed this commit
+        run: |
+          cargo rustinel check --lockfile fixtures/parity/Cargo.lock --format json > report.json || true
+          jq -e '.analysis.coverage.advisories > 0' report.json
       - name: Own lockfile
         uses: ./
         continue-on-error: true

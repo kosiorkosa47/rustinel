@@ -52,7 +52,7 @@ All notable changes to rustinel are documented here. Format follows
   without source on disk. JSON reports carry the numbers in `analysis.coverage`.
 - The Action no longer fails when it cannot post its comment, as on pull requests
   from forks. The report is also written to the job summary.
-- The Action builds rustinel outside the checkout, so a `rust-toolchain.toml` that
+- The Action builds rustinel outside the consumer's checkout, so a `rust-toolchain.toml` that
   pins an older compiler does not break the install.
 - Updated `rustls`, `rustls-webpki`, `webpki-roots`, `serde_json`, `url`, `anyhow`
   and `rustix` in `Cargo.lock` to versions without known advisories.
@@ -64,9 +64,9 @@ regression-tested; advisory parity with cargo-audit re-verified):
 - Oversized source files are scanned as a capped prefix instead of skipped —
   padding a malicious file past the 8 MiB cap no longer hides it from every
   scanner.
-- The GitHub Action installs a version-pinned binary: a full-semver action ref
-  installs exactly that version from crates.io; any other ref builds from this
-  repository at the exact pinned commit. No more unpinned `cargo install`.
+- The GitHub Action builds rustinel from its own checkout, so the code that runs is
+  the ref the workflow pins. Before, a pinned Action installed the newest version
+  from crates.io or the main branch.
 - `build.rs` network markers match call/path forms (`curl::`, `hyper::`) — the
   bare substrings flagged every `curl-sys`-style build script (full of
   `cargo:rustc-link-lib=curl`) as High severity.
