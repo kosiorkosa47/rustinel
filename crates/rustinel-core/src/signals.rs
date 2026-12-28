@@ -92,6 +92,27 @@ pub fn collect_basic_signals(
     Ok(signals)
 }
 
+/// Count the distinct crates.io packages across `locks`, and how many of them
+/// have source under `source_root` for the static detectors to read.
+pub(crate) fn source_coverage(
+    locks: &[&LockfileModel],
+    source_root: Option<&Path>,
+) -> (usize, usize) {
+    let crates: std::collections::BTreeMap<String, &Package> = locks
+        .iter()
+        .flat_map(|lock| lock.registry_packages())
+        .filter(|p| p.id.is_crates_io())
+        .map(|p| (p.id.to_string(), p))
+        .collect();
+    let with_source = source_root.map_or(0, |root| {
+        crates
+            .values()
+            .filter(|p| locate_crate_dir(root, p).is_some())
+            .count()
+    });
+    (crates.len(), with_source)
+}
+
 /// Attach the "why is this here" dependency path to each actionable finding as
 /// an extra evidence entry (`kind = "path"`). Purely informational; skipped for
 /// Info-level (baseline/declared-license) findings to avoid noise.

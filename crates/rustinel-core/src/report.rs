@@ -27,6 +27,45 @@ pub struct AnalysisInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub generated_at: Option<String>,
     pub offline: bool,
+    #[serde(default)]
+    pub coverage: Coverage,
+}
+
+/// How much of the input the analysis could look at. A report with no findings
+/// means little when there was nothing to compare against, so the gaps are part
+/// of the report instead of being left for the reader to guess.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Coverage {
+    /// Advisories in the loaded RustSec database. Zero means none were checked.
+    pub advisories: usize,
+    /// crates.io packages in the analyzed lockfiles.
+    pub crates: usize,
+    /// How many of those had their source on disk to scan.
+    pub crates_with_source: usize,
+}
+
+impl Coverage {
+    /// One sentence per gap, each with the command that closes it.
+    fn gaps(&self) -> Vec<(&'static str, String)> {
+        let mut gaps = Vec::new();
+        if self.advisories == 0 {
+            gaps.push((
+                "Advisories were not checked.",
+                "No RustSec database was found. Run `cargo rustinel advisory update` first.".into(),
+            ));
+        }
+        if self.crates_with_source < self.crates {
+            gaps.push((
+                "The source scan is incomplete.",
+                format!(
+                    "{} of {} crates had source on disk. The others were checked by name and \
+                     metadata only. Run `cargo fetch` first.",
+                    self.crates_with_source, self.crates
+                ),
+            ));
+        }
+        gaps
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,6 +108,7 @@ pub fn build_check_report(
     risk: ProjectRisk,
     policy: PolicyDecision,
     offline: bool,
+    coverage: Coverage,
     generated_at: Option<String>,
 ) -> RustinelReport {
     RustinelReport {
@@ -78,6 +118,7 @@ pub fn build_check_report(
             mode: "check".into(),
             generated_at,
             offline,
+            coverage,
         },
         project: risk,
         diff: None,
@@ -96,6 +137,7 @@ pub fn build_diff_report(
     diff: LockfileDiff,
     policy: PolicyDecision,
     offline: bool,
+    coverage: Coverage,
     generated_at: Option<String>,
 ) -> RustinelReport {
     let head_score = head_risk.score;
@@ -114,6 +156,7 @@ pub fn build_diff_report(
             mode: "diff".into(),
             generated_at,
             offline,
+            coverage,
         },
         project: head_risk,
         diff: Some(diff_info),
@@ -164,6 +207,9 @@ pub fn to_human(report: &RustinelReport) -> String {
         report.policy.decision.as_str().to_uppercase()
     ));
     out.push_str(&format!("Packages: {}\n", report.packages_count));
+    for (gap, detail) in report.analysis.coverage.gaps() {
+        out.push_str(&format!("Not covered: {gap} {detail}\n"));
+    }
 
     let shown: Vec<&RiskSignal> = report
         .findings
@@ -291,6 +337,11 @@ pub fn to_markdown(report: &RustinelReport) -> String {
         report.packages_count
     ));
 
+    let gaps = report.analysis.coverage.gaps();
+    for (gap, detail) in &gaps {
+        out.push_str(&format!("> **{gap}** {detail}\n\n"));
+    }
+
     // Split contributors into known advisories (parity with cargo-audit) and
     // proactive signals (the pre-advisory risk an advisory-only scanner cannot
     // see). Surfacing the second group on every PR is rustinel's reason to exist.
@@ -382,10 +433,15 @@ pub fn to_markdown(report: &RustinelReport) -> String {
         out.push_str("</details>\n");
     }
 
-    out.push_str(
-        "\n<sub>rustinel · static, offline supply-chain risk diff for Cargo · \
-         matches `cargo audit` on advisories, adds the pre-advisory signals it can't see</sub>\n",
-    );
+    // The parity claim only holds when there was a database to match against.
+    let scope = if report.analysis.coverage.advisories > 0 {
+        "matches `cargo audit` on advisories, adds the pre-advisory signals it can't see"
+    } else {
+        "adds the pre-advisory signals `cargo audit` can't see"
+    };
+    out.push_str(&format!(
+        "\n<sub>rustinel · static, offline supply-chain risk diff for Cargo · {scope}</sub>\n"
+    ));
     out
 }
 
@@ -520,6 +576,11 @@ mod tests {
                 mode: "check".into(),
                 generated_at: None,
                 offline: true,
+                coverage: Coverage {
+                    advisories: 1,
+                    crates: 4,
+                    crates_with_source: 4,
+                },
             },
             project: ProjectRisk {
                 score: 32,
@@ -576,6 +637,26 @@ mod tests {
         let md = to_markdown(&report);
         assert!(!md.contains("<img src=x"));
         assert!(!md.contains("<h1>pwn"));
+    }
+
+    #[test]
+    fn gaps_in_coverage_are_reported_and_the_parity_claim_is_dropped() {
+        let full = to_markdown(&sample_report());
+        assert!(!full.contains("not checked") && !full.contains("incomplete"));
+        assert!(full.contains("matches `cargo audit`"));
+
+        let mut report = sample_report();
+        report.analysis.coverage = Coverage {
+            advisories: 0,
+            crates: 372,
+            crates_with_source: 41,
+        };
+        for out in [to_markdown(&report), to_human(&report)] {
+            assert!(out.contains("Advisories were not checked."));
+            assert!(out.contains("cargo rustinel advisory update"));
+            assert!(out.contains("41 of 372 crates"));
+            assert!(!out.contains("matches `cargo audit`"));
+        }
     }
 
     #[test]

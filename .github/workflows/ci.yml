@@ -69,6 +69,43 @@ jobs:
           scripts/audit-diff.sh Cargo.lock
           scripts/audit-diff.sh fixtures/parity/Cargo.lock
 
+  # Run the Action the way a consumer does. It once shipped without an advisory
+  # database or crate sources, and reported a clean result either way.
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Known-vulnerable lockfile
+        id: vulnerable
+        continue-on-error: true
+        uses: ./
+        with:
+          lockfile: fixtures/parity/Cargo.lock
+          comment: "false"
+      - name: It must fail and list advisories
+        run: |
+          test "${{ steps.vulnerable.outcome }}" = failure
+          grep -q '### Known advisories' rustinel-report.md
+          if grep -q 'Advisories were not checked' rustinel-report.md; then exit 1; fi
+      # An older rustinel has no coverage in its report.
+      - name: The Action must have installed this commit
+        run: |
+          cargo rustinel check --lockfile fixtures/parity/Cargo.lock --format json > report.json || true
+          jq -e '.analysis.coverage.advisories > 0' report.json
+      - name: Own lockfile
+        uses: ./
+        continue-on-error: true
+        with:
+          lockfile: Cargo.lock
+          comment: "false"
+      - name: Nothing may be left uncovered
+        run: |
+          test -s rustinel-report.md
+          if grep -E 'Advisories were not checked|source scan is incomplete' rustinel-report.md; then
+            exit 1
+          fi
+
   # Dogfood: rustinel reviews its own supply chain, posts a sticky PR comment,
   # and uploads the report. Informational — never fails the build on its own risk.
   self-scan:
@@ -99,7 +136,7 @@ jobs:
             --output rustinel.sarif --no-timestamp || true
       - name: Upload SARIF to code scanning
         if: hashFiles('rustinel.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: rustinel.sarif
           category: rustinel

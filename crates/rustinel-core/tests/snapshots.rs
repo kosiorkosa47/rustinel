@@ -14,7 +14,8 @@ fn opts(source: Option<PathBuf>, db: Option<PathBuf>) -> AnalysisOptions {
     AnalysisOptions {
         offline: true,
         source_path: source,
-        advisory_db_path: db,
+        // Never fall back to the database cached on this machine.
+        advisory_db_path: db.or_else(|| Some(PathBuf::from("/nonexistent-rustinel-test-db"))),
         ..Default::default()
     }
 }

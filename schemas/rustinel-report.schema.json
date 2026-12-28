@@ -48,6 +48,27 @@
         },
         "offline": {
           "type": "boolean"
+        },
+        "coverage": {
+          "type": "object",
+          "description": "How much of the input the analysis could look at.",
+          "properties": {
+            "advisories": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Advisories in the loaded RustSec database. Zero means none were checked."
+            },
+            "crates": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "crates.io packages in the analyzed lockfiles."
+            },
+            "crates_with_source": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many of those had source on disk to scan."
+            }
+          }
         }
       }
     },

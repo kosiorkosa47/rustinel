@@ -207,6 +207,10 @@ jobs:
           # code-scanning: "true"   # also upload findings to the Security tab
 ```
 
+The Action syncs the RustSec advisory database and runs `cargo fetch` for the head
+and base lockfiles, because rustinel reads both from disk. If either is missing, the
+report says what was not covered. With `offline: "true"` it uses what the runner has.
+
 See `action.yml` and `examples/github-action.yml`.
 
 ## Standards & interchange

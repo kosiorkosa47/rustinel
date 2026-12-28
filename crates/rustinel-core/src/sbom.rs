@@ -537,6 +537,7 @@ mod tests {
                 mode: "check".into(),
                 generated_at: None,
                 offline: true,
+                coverage: Default::default(),
             },
             project: ProjectRisk {
                 score: 30,
