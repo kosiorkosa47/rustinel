@@ -23,7 +23,7 @@ inputs:
     description: Path to rustinel.toml
     required: false
   offline:
-    description: Run without network access
+    description: Run without network access. Uses whatever advisory database and crate sources are already on the runner.
     required: false
     default: "false"
   online-metadata:
@@ -63,6 +63,9 @@ runs:
       run: |
         set -e
         if command -v cargo-rustinel >/dev/null 2>&1; then exit 0; fi
+        # Outside the checkout, so a rust-toolchain.toml that pins a compiler
+        # older than rustinel's MSRV does not apply to building rustinel.
+        cd "$RUNNER_TEMP"
         REF="${{ github.action_ref }}"
         # The install must honor the ref the consumer PINNED — an unpinned
         # `cargo install cargo-rustinel` would silently run whatever is newest
@@ -78,6 +81,35 @@ runs:
         #    consumer is fully self-contained and gets precisely what they pinned.
         cargo install --git https://github.com/kosiorkosa47/rustinel \
           ${REF:+--rev "$REF"} cargo-rustinel --locked
+
+    # Both are inputs to the analysis. Without them the report has nothing to
+    # match advisories against and no source to scan. A failure here does not
+    # stop the run: the report itself states what was not covered.
+    - name: Sync the RustSec advisory database
+      if: ${{ inputs.offline != 'true' }}
+      shell: bash
+      run: |
+        cargo rustinel advisory update \
+          || echo "::warning::rustinel: could not sync the RustSec advisory database"
+
+    - name: Fetch crate sources
+      if: ${{ inputs.offline != 'true' }}
+      shell: bash
+      env:
+        LOCKFILE: ${{ inputs.command == 'diff' && inputs.head-lockfile || inputs.lockfile }}
+        BASE_SHA: ${{ inputs.command == 'diff' && github.event.pull_request.base.sha || '' }}
+      run: |
+        # `cargo fetch` downloads and unpacks. It does not run build scripts.
+        fetch() { (cd "$1" && cargo fetch --locked) || echo "::warning::rustinel: cargo fetch failed in $1"; }
+        dir="$(dirname "$LOCKFILE")"
+        if [ -f "$dir/Cargo.toml" ]; then fetch "$dir"; fi
+        # Versions that only the base uses need source too. Otherwise an updated
+        # crate looks like new risk. Needs a checkout with fetch-depth: 0.
+        if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+          base="$(mktemp -d "$RUNNER_TEMP/rustinel-base.XXXXXX")"
+          git archive "$BASE_SHA" | tar -x -C "$base"
+          if [ -f "$base/$dir/Cargo.toml" ]; then fetch "$base/$dir"; fi
+        fi
 
     - name: Run rustinel
       id: run
@@ -111,7 +143,11 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
+        [ -s rustinel-report.md ] || { echo "No report to post."; exit 0; }
         MARKER="<!-- rustinel-report -->"
+        # Pull requests from forks get a read-only token. The report is also in
+        # the job summary, so not being able to comment must not fail the check.
+        trap 'echo "::warning::rustinel: could not post the PR comment (read-only token?)"; exit 0' ERR
         BODY="$(printf '%s\n%s\n' "$MARKER" "$(cat rustinel-report.md)")"
         PR="${{ github.event.pull_request.number }}"
         REPO="${{ github.repository }}"
@@ -142,7 +178,7 @@ runs:
 
     - name: Upload SARIF to code scanning
       if: ${{ inputs.code-scanning == 'true' && hashFiles('rustinel.sarif') != '' }}
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: rustinel.sarif
         category: rustinel
@@ -152,4 +188,5 @@ runs:
       run: |
         # Surface the report in the job log and fail the check if rustinel did.
         cat rustinel-report.md || true
+        cat rustinel-report.md >> "$GITHUB_STEP_SUMMARY" || true
         exit "${{ steps.run.outputs.exit }}"

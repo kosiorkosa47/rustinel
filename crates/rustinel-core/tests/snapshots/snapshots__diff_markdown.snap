@@ -8,6 +8,10 @@ expression: md
 
 `[███░░░░░░░░░░░░░░░░░]`  ·  policy: **balanced**  ·  5 packages
 
+> **Advisories were not checked.** No RustSec database was found. Run `cargo rustinel advisory update` first.
+
+> **The source scan is incomplete.** 1 of 4 crates had source on disk. The others were checked by name and metadata only. Run `cargo fetch` first.
+
 ### Proactive signals
 <sub>structural risk an advisory-only scanner reports none of — [why](https://github.com/kosiorkosa47/rustinel/blob/main/docs/PROACTIVE-DETECTION.md)</sub>
 
@@ -48,4 +52,4 @@ Removed:
 
 </details>
 
-<sub>rustinel · static, offline supply-chain risk diff for Cargo · matches `cargo audit` on advisories, adds the pre-advisory signals it can't see</sub>
+<sub>rustinel · static, offline supply-chain risk diff for Cargo · adds the pre-advisory signals `cargo audit` can't see</sub>

@@ -121,13 +121,27 @@ impl AnalysisOptions {
 /// Collect findings for a lockfile: static signals + advisory matches, sorted.
 fn collect_findings(
     lock: &lockfile::LockfileModel,
+    db: &advisory::AdvisoryDb,
     options: &AnalysisOptions,
 ) -> Result<Vec<signals::RiskSignal>, RustinelError> {
     let mut findings = signals::collect_basic_signals(lock, options)?;
-    let db = options.load_advisories()?;
     findings.extend(db.match_lockfile(lock));
     signals::sort_signals(&mut findings);
     Ok(findings)
+}
+
+fn coverage(
+    locks: &[&lockfile::LockfileModel],
+    db: &advisory::AdvisoryDb,
+    options: &AnalysisOptions,
+) -> report::Coverage {
+    let (crates, crates_with_source) =
+        signals::source_coverage(locks, options.source_path.as_deref());
+    report::Coverage {
+        advisories: db.len(),
+        crates,
+        crates_with_source,
+    }
 }
 
 /// Analyze one `Cargo.lock` (`check` mode).
@@ -136,7 +150,9 @@ pub fn analyze_lockfile(
     options: AnalysisOptions,
 ) -> Result<RustinelReport, RustinelError> {
     let lock = lockfile::parse_lockfile(path)?;
-    let findings = collect_findings(&lock, &options)?;
+    let db = options.load_advisories()?;
+    let findings = collect_findings(&lock, &db, &options)?;
+    let coverage = coverage(&[&lock], &db, &options);
     let risk = risk::score_project(&lock, &findings);
     let policy = policy::evaluate(&risk, &findings, None, options.policy.as_ref())?;
     Ok(report::build_check_report(
@@ -145,6 +161,7 @@ pub fn analyze_lockfile(
         risk,
         policy,
         options.offline,
+        coverage,
         options.generated_at.clone(),
     ))
 }
@@ -158,10 +175,12 @@ pub fn analyze_diff(
     let base_lock = lockfile::parse_lockfile(base_path)?;
     let head_lock = lockfile::parse_lockfile(head_path)?;
 
-    let base_findings = collect_findings(&base_lock, &options)?;
+    let db = options.load_advisories()?;
+    let coverage = coverage(&[&base_lock, &head_lock], &db, &options);
+    let base_findings = collect_findings(&base_lock, &db, &options)?;
     let base_risk = risk::score_project(&base_lock, &base_findings);
 
-    let head_findings = collect_findings(&head_lock, &options)?;
+    let head_findings = collect_findings(&head_lock, &db, &options)?;
     let head_risk = risk::score_project(&head_lock, &head_findings);
 
     let pkg_diff = diff::diff_models(&base_lock, &head_lock);
@@ -182,6 +201,7 @@ pub fn analyze_diff(
         pkg_diff,
         policy,
         options.offline,
+        coverage,
         options.generated_at.clone(),
     ))
 }
@@ -195,10 +215,18 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
     }
 
+    /// No advisory DB, whatever this machine has cached in `~/.cargo`.
+    fn hermetic() -> AnalysisOptions {
+        AnalysisOptions {
+            advisory_db_path: Some(PathBuf::from("/nonexistent-rustinel-test-db")),
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn analyze_safe_project() {
         let lock = fixtures().join("safe_project/Cargo.lock");
-        let report = analyze_lockfile(&lock, AnalysisOptions::default()).unwrap();
+        let report = analyze_lockfile(&lock, hermetic()).unwrap();
         assert!(report.packages_count >= 4);
         assert_eq!(report.analysis.mode, "check");
         // No advisory DB, no source root -> no high findings expected.
@@ -209,7 +237,7 @@ mod tests {
     fn diff_reports_openssl_sys_added() {
         let base = fixtures().join("diff/base/Cargo.lock");
         let head = fixtures().join("diff/head/Cargo.lock");
-        let report = analyze_diff(&base, &head, AnalysisOptions::default()).unwrap();
+        let report = analyze_diff(&base, &head, hermetic()).unwrap();
         let diff = report.diff.expect("diff present");
         assert!(diff.added.iter().any(|p| p.starts_with("openssl-sys@")));
         assert!(diff.delta >= 0);
@@ -222,7 +250,7 @@ mod tests {
         let lock = fixtures().join("diff/head/Cargo.lock");
         let options = AnalysisOptions {
             source_path: Some(fixtures().join("mock_registry")),
-            ..Default::default()
+            ..hermetic()
         };
         let report = analyze_lockfile(&lock, options).unwrap();
         assert!(report
@@ -233,6 +261,27 @@ mod tests {
             .findings
             .iter()
             .any(|f| f.id == "native_ffi_detected"));
+    }
+
+    #[test]
+    fn coverage_counts_what_was_available() {
+        let lock = fixtures().join("diff/head/Cargo.lock");
+        let none = analyze_lockfile(&lock, hermetic())
+            .unwrap()
+            .analysis
+            .coverage;
+        assert_eq!((none.advisories, none.crates_with_source), (0, 0));
+        assert!(none.crates > 0);
+
+        let options = AnalysisOptions {
+            source_path: Some(fixtures().join("mock_registry")),
+            advisory_db_path: Some(fixtures().join("advisory_db")),
+            ..Default::default()
+        };
+        let some = analyze_lockfile(&lock, options).unwrap().analysis.coverage;
+        assert_eq!(some.advisories, 1);
+        assert_eq!(some.crates, none.crates);
+        assert!(some.crates_with_source > 0);
     }
 
     #[test]

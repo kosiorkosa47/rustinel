@@ -42,6 +42,22 @@ All notable changes to rustinel are documented here. Format follows
 
 ### Fixed
 
+- **The GitHub Action checked no advisories.** It never synced the RustSec
+  database, so advisory matching ran against an empty set and the report still
+  claimed parity with `cargo audit`. It also scanned only the crate sources that
+  happened to be on the runner, which were mostly rustinel's own dependencies.
+  The Action now syncs the database and fetches the sources of both lockfiles.
+  Expect new findings after upgrading.
+- Reports state what was not covered: a missing advisory database, or crates
+  without source on disk. JSON reports carry the numbers in `analysis.coverage`.
+- The Action no longer fails when it cannot post its comment, as on pull requests
+  from forks. The report is also written to the job summary.
+- The Action builds rustinel outside the checkout, so a `rust-toolchain.toml` that
+  pins an older compiler does not break the install.
+- Updated `rustls`, `rustls-webpki`, `webpki-roots`, `serde_json`, `url`, `anyhow`
+  and `rustix` in `Cargo.lock` to versions without known advisories.
+- Unit tests no longer read the advisory database cached on the machine.
+
 Hardening pass over the scanner's own gates and outputs (every item
 regression-tested; advisory parity with cargo-audit re-verified):
 

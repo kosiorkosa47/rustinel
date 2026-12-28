@@ -15,7 +15,9 @@ fn deterministic(
     AnalysisOptions {
         offline: true,
         source_path,
-        advisory_db_path,
+        // Never fall back to the database cached on this machine.
+        advisory_db_path: advisory_db_path
+            .or_else(|| Some(PathBuf::from("/nonexistent-rustinel-test-db"))),
         ..Default::default()
     }
 }

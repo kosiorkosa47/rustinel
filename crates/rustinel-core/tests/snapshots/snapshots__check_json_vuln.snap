@@ -10,7 +10,12 @@ expression: json
   },
   "analysis": {
     "mode": "check",
-    "offline": true
+    "offline": true,
+    "coverage": {
+      "advisories": 1,
+      "crates": 1,
+      "crates_with_source": 0
+    }
   },
   "project": {
     "score": 30,
