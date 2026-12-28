@@ -6,6 +6,11 @@ All notable changes to rustinel are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-28
+
+Upgrade if you use the GitHub Action: earlier versions checked no advisories in CI.
+Expect new findings, and checks that may start to fail on policy.
+
 ### Added
 
 - **`obfuscated_payload` detector.** Flags a new malware shape: source that
